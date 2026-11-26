@@ -16,7 +16,22 @@ const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 function isWorkingWeekend(val) {
   if (!val) return false;
   const clean = val.trim().toLowerCase();
-  return clean !== 'вых' && clean !== 'больничный' && clean !== 'отгул' && clean !== '—' && clean !== '-';
+  if (!clean) return false;
+  return (
+    clean !== 'вых' &&
+    clean !== 'выходной' &&
+    clean !== 'больничный' &&
+    clean !== 'бол' &&
+    clean !== 'отгул' &&
+    clean !== '—' &&
+    clean !== '-'
+  );
+}
+
+// проверяем, подходит ли id под целое число в postgresql
+function isValidDbId(id) {
+  const num = Number(id);
+  return Number.isInteger(num) && num > 0 && num <= 2147483647;
 }
 
 function calculateWeeklyDelta(days) {
@@ -50,10 +65,10 @@ app.get('/api/schedule/:weekKey', async (req, res) => {
           e.id, 
           e.name, 
           e.lunch, 
-          e.time_off_balance AS "timeOffBalance",
+          COALESCE(ws.time_off_balance, e.time_off_balance, 0) AS "timeOffBalance",
           ws.mon, ws.tue, ws.wed, ws.thu, ws.fri, ws.sat, ws.sun, ws.note
         FROM employees e
-        JOIN weekly_schedules ws ON e.id = ws.employee_id AND ws.week_key = $1
+        LEFT JOIN weekly_schedules ws ON e.id = ws.employee_id AND ws.week_key = $1
         ORDER BY e.id ASC
       `;
       const result = await pool.query(query, [weekKey]);
@@ -61,17 +76,17 @@ app.get('/api/schedule/:weekKey', async (req, res) => {
       const formatted = result.rows.map((row) => ({
         id: row.id,
         name: row.name,
-        lunch: row.lunch || '12.00-13.00',
+        lunch: row.lunch ?? '12.00-13.00',
         timeOffBalance: Number(row.timeOffBalance) || 0,
-        note: row.note || '',
+        note: row.note ?? '',
         days: {
-          mon: row.mon || '8.00-17.00',
-          tue: row.tue || '8.00-17.00',
-          wed: row.wed || '8.00-17.00',
-          thu: row.thu || '8.00-17.00',
-          fri: row.fri || '8.00-17.00',
-          sat: row.sat || 'Вых',
-          sun: row.sun || 'Вых',
+          mon: row.mon ?? '8.00-17.00',
+          tue: row.tue ?? '8.00-17.00',
+          wed: row.wed ?? '8.00-17.00',
+          thu: row.thu ?? '8.00-17.00',
+          fri: row.fri ?? '8.00-17.00',
+          sat: row.sat ?? 'Вых',
+          sun: row.sun ?? 'Вых',
         },
       }));
 
@@ -92,7 +107,8 @@ app.get('/api/schedule/:weekKey', async (req, res) => {
           e.id, 
           e.name, 
           e.lunch, 
-          e.time_off_balance AS "timeOffBalance",
+          COALESCE(ws.time_off_balance, e.time_off_balance, 0) AS "timeOffBalance",
+          ws.employee_id AS "hasPrevSchedule",
           ws.mon, ws.tue, ws.wed, ws.thu, ws.fri, ws.sat, ws.sun
         FROM employees e
         LEFT JOIN weekly_schedules ws ON e.id = ws.employee_id AND ws.week_key = $1
@@ -101,20 +117,21 @@ app.get('/api/schedule/:weekKey', async (req, res) => {
 
       const carriedOver = prevDataRes.rows.map((row) => {
         const prevDays = {
-          mon: row.mon || '8.00-17.00',
-          tue: row.tue || '8.00-17.00',
-          wed: row.wed || '8.00-17.00',
-          thu: row.thu || '8.00-17.00',
-          fri: row.fri || '8.00-17.00',
-          sat: row.sat || 'Вых',
-          sun: row.sun || 'Вых',
+          mon: row.mon ?? '8.00-17.00',
+          tue: row.tue ?? '8.00-17.00',
+          wed: row.wed ?? '8.00-17.00',
+          thu: row.thu ?? '8.00-17.00',
+          fri: row.fri ?? '8.00-17.00',
+          sat: row.sat ?? 'Вых',
+          sun: row.sun ?? 'Вых',
         };
-        const delta = calculateWeeklyDelta(prevDays);
+        // считаем дельту только если у сотрудника уже был график на прошлой неделе
+        const delta = row.hasPrevSchedule ? calculateWeeklyDelta(prevDays) : 0;
 
         return {
           id: row.id,
           name: row.name,
-          lunch: row.lunch || '12.00-13.00',
+          lunch: row.lunch ?? '12.00-13.00',
           timeOffBalance: (Number(row.timeOffBalance) || 0) + delta,
           note: '',
           days: prevDays,
@@ -128,7 +145,7 @@ app.get('/api/schedule/:weekKey', async (req, res) => {
     const defaultList = allEmployees.rows.map((emp) => ({
       id: emp.id,
       name: emp.name,
-      lunch: emp.lunch || '12.00-13.00',
+      lunch: emp.lunch ?? '12.00-13.00',
       timeOffBalance: Number(emp.time_off_balance) || 0,
       note: '',
       days: {
@@ -164,18 +181,34 @@ app.post('/api/schedule/:weekKey', async (req, res) => {
     await client.query('BEGIN');
 
     for (const emp of employees) {
-      await client.query(`
-        UPDATE employees 
-        SET name = $1, lunch = $2, time_off_balance = $3
-        WHERE id = $4
-      `, [emp.name, emp.lunch, emp.timeOffBalance || 0, emp.id]);
+      let employeeId = emp.id;
+      const balance = Number(emp.timeOffBalance) || 0;
+      const empName = (emp.name || '').trim() || 'Новый сотрудник';
+      const empLunch = emp.lunch ?? '12.00-13.00';
+
+      if (!isValidDbId(employeeId)) {
+        // если сотрудника создали без сервера, сначала добавляем его в таблицу employees
+        const insertedEmp = await client.query(`
+          INSERT INTO employees (name, lunch, time_off_balance)
+          VALUES ($1, $2, $3)
+          RETURNING id
+        `, [empName, empLunch, balance]);
+        employeeId = insertedEmp.rows[0].id;
+      } else {
+        // обновляем только имя и обед, чтобы не затирать баланс отгулов других недель
+        await client.query(`
+          UPDATE employees 
+          SET name = $1, lunch = $2
+          WHERE id = $3
+        `, [empName, empLunch, employeeId]);
+      }
 
       const d = emp.days || {};
       await client.query(`
         INSERT INTO weekly_schedules (
-          week_key, employee_id, mon, tue, wed, thu, fri, sat, sun, note
+          week_key, employee_id, mon, tue, wed, thu, fri, sat, sun, note, time_off_balance
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         ON CONFLICT (week_key, employee_id)
         DO UPDATE SET
           mon = EXCLUDED.mon,
@@ -185,18 +218,20 @@ app.post('/api/schedule/:weekKey', async (req, res) => {
           fri = EXCLUDED.fri,
           sat = EXCLUDED.sat,
           sun = EXCLUDED.sun,
-          note = EXCLUDED.note
+          note = EXCLUDED.note,
+          time_off_balance = EXCLUDED.time_off_balance
       `, [
         weekKey,
-        emp.id,
-        d.mon || '8.00-17.00',
-        d.tue || '8.00-17.00',
-        d.wed || '8.00-17.00',
-        d.thu || '8.00-17.00',
-        d.fri || '8.00-17.00',
-        d.sat || 'Вых',
-        d.sun || 'Вых',
-        emp.note || '',
+        employeeId,
+        d.mon ?? '8.00-17.00',
+        d.tue ?? '8.00-17.00',
+        d.wed ?? '8.00-17.00',
+        d.thu ?? '8.00-17.00',
+        d.fri ?? '8.00-17.00',
+        d.sat ?? 'Вых',
+        d.sun ?? 'Вых',
+        emp.note ?? '',
+        balance,
       ]);
     }
 
@@ -253,8 +288,12 @@ app.post('/api/employees', async (req, res) => {
 app.delete('/api/employees/:id', async (req, res) => {
   const { id } = req.params;
 
+  if (!isValidDbId(id)) {
+    return res.status(400).json({ message: 'Некорректный ID сотрудника' });
+  }
+
   try {
-    await pool.query('DELETE FROM employees WHERE id = $1', [id]);
+    await pool.query('DELETE FROM employees WHERE id = $1', [Number(id)]);
     res.json({ success: true, message: 'Сотрудник успешно удален из базы данных' });
   } catch (error) {
     console.error('Ошибка удаления сотрудника:', error);

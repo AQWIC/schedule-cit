@@ -20,5 +20,6 @@ CREATE TABLE IF NOT EXISTS weekly_schedules (
     sat VARCHAR(50) DEFAULT 'Вых',
     sun VARCHAR(50) DEFAULT 'Вых',
     note VARCHAR(255) DEFAULT '',
+    time_off_balance INT DEFAULT 0,
     CONSTRAINT unique_week_employee UNIQUE (week_key, employee_id)
 );

@@ -31,6 +31,7 @@ const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 export function isWorkingWeekend(val) {
   if (!val) return false;
   const clean = val.trim().toLowerCase();
+  if (!clean) return false;
   return (
     clean !== 'вых' &&
     clean !== 'выходной' &&
@@ -67,7 +68,7 @@ export const api = {
   async getSchedule(weekKey) {
     try {
       const response = await apiClient.get(`/schedule/${weekKey}`);
-      if (response.data && Array.isArray(response.data) && response.data.length > 0) {
+      if (Array.isArray(response.data)) {
         return response.data;
       }
     } catch (e) {
@@ -115,6 +116,48 @@ export const api = {
       weeksData[weekKey] = employees;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(weeksData));
       return true;
+    }
+  },
+
+  // Добавить нового сотрудника в PostgreSQL (с фоллбэком на локальное создание)
+  async addEmployee({ name, lunch = '12.00-13.00', timeOffBalance = 0 }) {
+    try {
+      const response = await apiClient.post('/employees', {
+        name,
+        lunch,
+        timeOffBalance,
+      });
+      return response.data;
+    } catch (e) {
+      console.warn('Не удалось добавить сотрудника на сервер, создаём локально:', e.message);
+      return {
+        id: Date.now(),
+        name,
+        lunch,
+        timeOffBalance: Number(timeOffBalance) || 0,
+        note: '',
+        days: {
+          mon: '8.00-17.00',
+          tue: '8.00-17.00',
+          wed: '8.00-17.00',
+          thu: '8.00-17.00',
+          fri: '8.00-17.00',
+          sat: 'Вых',
+          sun: 'Вых',
+        },
+      };
+    }
+  },
+
+  // Удалить сотрудника из PostgreSQL
+  async deleteEmployee(id) {
+    const numId = Number(id);
+    if (Number.isInteger(numId) && numId > 0 && numId <= 2147483647) {
+      try {
+        await apiClient.delete(`/employees/${numId}`);
+      } catch (e) {
+        console.warn('Не удалось удалить сотрудника на сервере:', e.message);
+      }
     }
   },
 

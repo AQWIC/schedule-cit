@@ -20,6 +20,7 @@ export function AddEmployeeModal({ opened, onClose, onAddEmployee }) {
   const [name, setName] = useState('');
   const [timeOffBalance, setTimeOffBalance] = useState(0);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const handleBlur = () => {
     if (name) {
@@ -27,7 +28,7 @@ export function AddEmployeeModal({ opened, onClose, onAddEmployee }) {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     const formattedName = cleanFio(name);
@@ -37,35 +38,27 @@ export function AddEmployeeModal({ opened, onClose, onAddEmployee }) {
       return;
     }
 
-    const newEmployee = {
-      id: Date.now(),
-      name: formattedName,
-      timeOffBalance: Number(timeOffBalance) || 0,
-      lunch: '12.00-13.00',
-      note: '',
-      days: {
-        mon: '8.00-17.00',
-        tue: '8.00-17.00',
-        wed: '8.00-17.00',
-        thu: '8.00-17.00',
-        fri: '8.00-17.00',
-        sat: 'Вых',
-        sun: 'Вых',
-      },
-    };
+    setSubmitting(true);
+    try {
+      const createdEmployee = await onAddEmployee({
+        name: formattedName,
+        timeOffBalance: Number(timeOffBalance) || 0,
+        lunch: '12.00-13.00',
+      });
 
-    onAddEmployee(newEmployee);
+      notifications.show({
+        color: 'teal',
+        title: 'Сотрудник добавлен',
+        message: `${createdEmployee?.name || formattedName} успешно внесен в график`,
+      });
 
-    notifications.show({
-      color: 'teal',
-      title: 'Сотрудник добавлен',
-      message: `${newEmployee.name} успешно внесен в график`,
-    });
-
-    setName('');
-    setTimeOffBalance(0);
-    setError('');
-    onClose();
+      setName('');
+      setTimeOffBalance(0);
+      setError('');
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -102,7 +95,7 @@ export function AddEmployeeModal({ opened, onClose, onAddEmployee }) {
             <Button variant="default" onClick={onClose}>
               Отмена
             </Button>
-            <Button type="submit" color="blue">
+            <Button type="submit" color="blue" loading={submitting}>
               Добавить в таблицу
             </Button>
           </Group>

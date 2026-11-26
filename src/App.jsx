@@ -51,19 +51,27 @@ function App() {
   const [signDate, setSignDate] = useState(() => formatDateRu(new Date()));
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     api.getSchedule(weekKey).then((data) => {
-      setEmployees(data);
-      setLoading(false);
+      if (!cancelled) {
+        setEmployees(data);
+        setLoading(false);
+      }
     });
+    return () => {
+      cancelled = true;
+    };
   }, [weekKey]);
 
   const handlePrevWeek = () => setCurrentMonday((prev) => addWeeks(prev, -1));
   const handleNextWeek = () => setCurrentMonday((prev) => addWeeks(prev, 1));
   const handleTodayWeek = () => setCurrentMonday(getMonday(new Date()));
 
-  const handleAddEmployee = (newEmployee) => {
-    setEmployees((prev) => [...prev, newEmployee]);
+  const handleAddEmployee = async (employeeData) => {
+    const created = await api.addEmployee(employeeData);
+    setEmployees((prev) => [...prev, created]);
+    return created;
   };
 
   const handleUpdateEmployee = (id, updaterFn) => {
@@ -88,7 +96,8 @@ function App() {
     );
   };
 
-  const handleDeleteEmployee = (id) => {
+  const handleDeleteEmployee = async (id) => {
+    await api.deleteEmployee(id);
     setEmployees((prev) => prev.filter((emp) => emp.id !== id));
   };
 

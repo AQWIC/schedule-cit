@@ -16,6 +16,46 @@ import { IconTrash, IconClock } from '@tabler/icons-react';
 import { DAYS_OF_WEEK } from '../mock/initialData';
 import { calculateWeeklyDelta } from '../services/api';
 
+function TimeWheelInput({ placeholder, value, onChange, onWheelStep, onEnter }) {
+  const inputRef = useRef(null);
+  const onWheelStepRef = useRef(onWheelStep);
+
+  useEffect(() => {
+    onWheelStepRef.current = onWheelStep;
+  }, [onWheelStep]);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+
+    const handleWheel = (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 15 : -15;
+      onWheelStepRef.current(delta);
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, []);
+
+  return (
+    <TextInput
+      ref={inputRef}
+      size="xs"
+      placeholder={placeholder}
+      value={value}
+      onChange={onChange}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          onEnter();
+        }
+      }}
+      style={{ width: 68 }}
+      styles={{ input: { textAlign: 'center', padding: '0 4px', height: 30 } }}
+    />
+  );
+}
+
 export function ScheduleTable({
   employees,
   onUpdateEmployee,
@@ -119,6 +159,7 @@ export function ScheduleTable({
   const handleStartDragFill = (e, empIndex, dayIndex, sourceValue) => {
     e.preventDefault();
     e.stopPropagation();
+    setPopoverCell(null);
     const initialDrag = {
       startRow: empIndex,
       startCol: dayIndex,
@@ -158,7 +199,7 @@ export function ScheduleTable({
 
     let totalMinutes = hours * 60 + minutes + deltaMinutes;
     if (totalMinutes < 0) totalMinutes = 0;
-    if (totalMinutes > 23 * 60 + 30) totalMinutes = 23 * 60 + 30;
+    if (totalMinutes > 23 * 60 + 45) totalMinutes = 23 * 60 + 45;
 
     const resH = Math.floor(totalMinutes / 60);
     const resM = totalMinutes % 60;
@@ -424,42 +465,24 @@ export function ScheduleTable({
                                   Свое время:
                                 </Text>
                                 <Group gap={6} wrap="nowrap" align="center">
-                                  <TextInput
-                                    size="xs"
+                                  <TimeWheelInput
                                     placeholder="8.00"
                                     value={customFrom}
                                     onChange={(e) => setCustomFrom(e.target.value)}
-                                    onWheel={(e) => {
-                                      e.preventDefault();
-                                      const delta = e.deltaY < 0 ? 15 : -15;
-                                      setCustomFrom((prev) => stepTime(prev, delta, '8.00'));
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') {
-                                        handleApplyCustomTime(emp.id, day.key);
-                                      }
-                                    }}
-                                    style={{ width: 68 }}
-                                    styles={{ input: { textAlign: 'center', padding: '0 4px', height: 30 } }}
+                                    onWheelStep={(delta) =>
+                                      setCustomFrom((prev) => stepTime(prev, delta, '8.00'))
+                                    }
+                                    onEnter={() => handleApplyCustomTime(emp.id, day.key)}
                                   />
                                   <Text size="xs" c="dimmed">-</Text>
-                                  <TextInput
-                                    size="xs"
+                                  <TimeWheelInput
                                     placeholder="17.00"
                                     value={customTo}
                                     onChange={(e) => setCustomTo(e.target.value)}
-                                    onWheel={(e) => {
-                                      e.preventDefault();
-                                      const delta = e.deltaY < 0 ? 15 : -15;
-                                      setCustomTo((prev) => stepTime(prev, delta, '17.00'));
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') {
-                                        handleApplyCustomTime(emp.id, day.key);
-                                      }
-                                    }}
-                                    style={{ width: 68 }}
-                                    styles={{ input: { textAlign: 'center', padding: '0 4px', height: 30 } }}
+                                    onWheelStep={(delta) =>
+                                      setCustomTo((prev) => stepTime(prev, delta, '17.00'))
+                                    }
+                                    onEnter={() => handleApplyCustomTime(emp.id, day.key)}
                                   />
                                   <Button
                                     size="xs"

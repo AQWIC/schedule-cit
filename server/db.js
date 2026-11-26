@@ -43,8 +43,14 @@ export async function initDatabase() {
         sat VARCHAR(50) DEFAULT 'Вых',
         sun VARCHAR(50) DEFAULT 'Вых',
         note VARCHAR(255) DEFAULT '',
+        time_off_balance INT DEFAULT 0,
         CONSTRAINT unique_week_employee UNIQUE (week_key, employee_id)
       );
+    `);
+
+    // добавляем колонку баланса отгулов, если таблица уже была создана раньше
+    await client.query(`
+      ALTER TABLE weekly_schedules ADD COLUMN IF NOT EXISTS time_off_balance INT DEFAULT 0;
     `);
 
     // смотрим, есть ли уже записи в таблице

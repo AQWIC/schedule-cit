@@ -19,7 +19,7 @@ export function PrintSchedule({ employees, currentMonday, currentSunday, signDat
           <div style={{ marginTop: '6px' }}>
             «<span style={{ textDecoration: 'underline', padding: '0 8px' }}>&nbsp;&nbsp;&nbsp;&nbsp;</span>»&nbsp;
             <span style={{ borderBottom: '1px solid #000', display: 'inline-block', width: '80px' }}></span>&nbsp;
-            2026 г.
+            {currentMonday.getFullYear()} г.
           </div>
         </div>
       </div>
@@ -56,7 +56,7 @@ export function PrintSchedule({ employees, currentMonday, currentSunday, signDat
 
               {DAYS_OF_WEEK.map((d) => (
                 <td key={d.key} style={{ textAlign: 'center', fontSize: '9.5pt' }}>
-                  {emp.days?.[d.key] || 'Вых'}
+                  {emp.days?.[d.key] ?? 'Вых'}
                 </td>
               ))}
 
