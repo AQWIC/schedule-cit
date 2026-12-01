@@ -18,7 +18,7 @@ function cleanFio(raw) {
 
 export function AddEmployeeModal({ opened, onClose, onAddEmployee }) {
   const [name, setName] = useState('');
-  const [timeOffBalance, setTimeOffBalance] = useState(0);
+  const [timeOffHours, setTimeOffHours] = useState(0);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,7 +42,7 @@ export function AddEmployeeModal({ opened, onClose, onAddEmployee }) {
     try {
       const createdEmployee = await onAddEmployee({
         name: formattedName,
-        timeOffBalance: Number(timeOffBalance) || 0,
+        timeOffMinutes: Math.round((Number(timeOffHours) || 0) * 60),
         lunch: '12.00-13.00',
       });
 
@@ -53,9 +53,11 @@ export function AddEmployeeModal({ opened, onClose, onAddEmployee }) {
       });
 
       setName('');
-      setTimeOffBalance(0);
+      setTimeOffHours(0);
       setError('');
       onClose();
+    } catch {
+      // Ошибка соединения уже показана через interceptor в api.js
     } finally {
       setSubmitting(false);
     }
@@ -84,11 +86,11 @@ export function AddEmployeeModal({ opened, onClose, onAddEmployee }) {
           />
 
           <NumberInput
-            label="Начальный баланс отгулов"
-            min={0}
-            max={50}
-            value={timeOffBalance}
-            onChange={setTimeOffBalance}
+            label="Начальный баланс отгулов (часов)"
+            min={-200}
+            max={500}
+            value={timeOffHours}
+            onChange={setTimeOffHours}
           />
 
           <Group justify="flex-end" mt="md">

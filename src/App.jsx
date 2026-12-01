@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Container,
   Title,
@@ -12,6 +12,7 @@ import {
   Tooltip,
   TextInput,
   Modal,
+  Alert,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
@@ -21,6 +22,8 @@ import {
   IconChevronsRight,
   IconUserPlus,
   IconSearch,
+  IconAlertCircle,
+  IconRefresh,
 } from '@tabler/icons-react';
 
 import './styles/print.css';
@@ -35,6 +38,7 @@ import {
   formatWeekKey,
   addWeeks,
 } from './utils/dateUtils';
+import { DEFAULT_DAY_NORMS } from './utils/timeUtils';
 
 function App() {
   const [currentMonday, setCurrentMonday] = useState(() => getMonday(new Date()));
@@ -43,30 +47,51 @@ function App() {
   const weekKey = formatWeekKey(currentMonday);
 
   const [employees, setEmployees] = useState([]);
+  const [dayNorms, setDayNorms] = useState([...DEFAULT_DAY_NORMS]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const [modalOpened, { open: openModal, close: closeModal }] = useDisclosure(false);
   const [printModalOpened, { open: openPrintModal, close: closePrintModal }] = useDisclosure(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [signDate, setSignDate] = useState(() => formatDateRu(new Date()));
 
-  useEffect(() => {
-    let cancelled = false;
+  const fetchSchedule = useCallback(async () => {
     setLoading(true);
-    api.getSchedule(weekKey).then((data) => {
-      if (!cancelled) {
-        setEmployees(data);
-        setLoading(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
+    setLoadError(null);
+    try {
+      const data = await api.getSchedule(weekKey);
+      setEmployees(Array.isArray(data?.employees) ? data.employees : []);
+      setDayNorms(
+        Array.isArray(data?.dayNorms) && data.dayNorms.length === 7
+          ? data.dayNorms
+          : [...DEFAULT_DAY_NORMS]
+      );
+    } catch (error) {
+      const message =
+        error.response?.data?.message ||
+        'Не удалось загрузить график с сервера. Проверьте подключение и повторите попытку.';
+      setLoadError(message);
+      setEmployees([]);
+    } finally {
+      setLoading(false);
+    }
   }, [weekKey]);
+
+  useEffect(() => {
+    fetchSchedule();
+  }, [fetchSchedule]);
 
   const handlePrevWeek = () => setCurrentMonday((prev) => addWeeks(prev, -1));
   const handleNextWeek = () => setCurrentMonday((prev) => addWeeks(prev, 1));
   const handleTodayWeek = () => setCurrentMonday(getMonday(new Date()));
+
+  const handleChangeDayNorm = (dayIndex, nextNorm) => {
+    setDayNorms((prev) =>
+      prev.map((norm, idx) => (idx === dayIndex ? Number(nextNorm) : norm))
+    );
+  };
 
   const handleAddEmployee = async (employeeData) => {
     const created = await api.addEmployee(employeeData);
@@ -97,12 +122,27 @@ function App() {
   };
 
   const handleDeleteEmployee = async (id) => {
-    await api.deleteEmployee(id);
-    setEmployees((prev) => prev.filter((emp) => emp.id !== id));
+    try {
+      await api.deleteEmployee(id);
+      setEmployees((prev) => prev.filter((emp) => emp.id !== id));
+    } catch {
+      // Ошибка уже отображена через Axios interceptor
+    }
   };
 
-  const handleSave = () => {
-    api.saveSchedule(weekKey, employees);
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const result = await api.saveSchedule(weekKey, { employees, dayNorms });
+      if (result?.schedule) {
+        setEmployees(result.schedule.employees || []);
+        setDayNorms(result.schedule.dayNorms || [...DEFAULT_DAY_NORMS]);
+      }
+    } catch {
+      // Ошибка уже отображена через Axios interceptor
+    } finally {
+      setSaving(false);
+    }
   };
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
@@ -183,6 +223,7 @@ function App() {
                     variant="light"
                     color="blue"
                     onClick={openModal}
+                    disabled={Boolean(loadError) || loading}
                   >
                     Добавить сотрудника
                   </Button>
@@ -191,6 +232,8 @@ function App() {
                     leftSection={<IconDeviceFloppy size={18} />}
                     color="teal"
                     onClick={handleSave}
+                    loading={saving}
+                    disabled={Boolean(loadError) || loading}
                   >
                     Сохранить в БД
                   </Button>
@@ -199,6 +242,7 @@ function App() {
                     leftSection={<IconPrinter size={18} />}
                     color="blue"
                     onClick={openPrintModal}
+                    disabled={Boolean(loadError) || loading || employees.length === 0}
                   >
                     Печать
                   </Button>
@@ -215,15 +259,38 @@ function App() {
                 size="sm"
                 style={{ maxWidth: 320 }}
                 mb="sm"
+                disabled={Boolean(loadError)}
               />
 
               {loading ? (
                 <Text c="dimmed" ta="center" py="xl">
                   Загрузка графика недели...
                 </Text>
+              ) : loadError ? (
+                <Alert
+                  color="red"
+                  variant="light"
+                  title="Ошибка подключения к серверу"
+                  icon={<IconAlertCircle size={18} />}
+                >
+                  <Stack gap="sm" align="flex-start">
+                    <Text size="sm">{loadError}</Text>
+                    <Button
+                      size="xs"
+                      color="red"
+                      variant="outline"
+                      leftSection={<IconRefresh size={14} />}
+                      onClick={fetchSchedule}
+                    >
+                      Повторить попытку
+                    </Button>
+                  </Stack>
+                </Alert>
               ) : (
                 <ScheduleTable
                   employees={filteredEmployees}
+                  dayNorms={dayNorms}
+                  onChangeDayNorm={handleChangeDayNorm}
                   onUpdateEmployee={handleUpdateEmployee}
                   onBatchUpdateDays={handleBatchUpdateDays}
                   onDeleteEmployee={handleDeleteEmployee}

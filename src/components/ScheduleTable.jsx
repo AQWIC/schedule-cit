@@ -11,10 +11,16 @@ import {
   Button,
   Divider,
   Box,
+  SegmentedControl,
 } from '@mantine/core';
 import { IconTrash, IconClock } from '@tabler/icons-react';
 import { DAYS_OF_WEEK } from '../mock/initialData';
-import { calculateWeeklyDelta } from '../services/api';
+import {
+  DEFAULT_DAY_NORMS,
+  calculateWeekDeltaMinutes,
+  formatMinutesShort,
+  formatSignedMinutesShort,
+} from '../utils/timeUtils';
 
 function TimeWheelInput({ placeholder, value, onChange, onWheelStep, onEnter }) {
   const inputRef = useRef(null);
@@ -58,6 +64,8 @@ function TimeWheelInput({ placeholder, value, onChange, onWheelStep, onEnter }) 
 
 export function ScheduleTable({
   employees,
+  dayNorms = DEFAULT_DAY_NORMS,
+  onChangeDayNorm,
   onUpdateEmployee,
   onBatchUpdateDays,
   onDeleteEmployee,
@@ -221,7 +229,7 @@ export function ScheduleTable({
   };
 
   return (
-    <Table.ScrollContainer minWidth={1100}>
+    <Table.ScrollContainer minWidth={1090}>
       <Table
         withTableBorder
         withColumnBorders
@@ -233,32 +241,54 @@ export function ScheduleTable({
           <Table.Tr>
             <Table.Th style={{ width: 45, textAlign: 'center' }}>№ п/п</Table.Th>
             <Table.Th style={{ width: 160 }}>Ф.И.О.</Table.Th>
-            {DAYS_OF_WEEK.map((day) => (
-              <Table.Th
-                key={day.key}
-                style={{
-                  width: 92,
-                  textAlign: 'center',
-                  backgroundColor: day.isWeekend ? '#fff3bf' : undefined,
-                }}
-              >
-                {day.label}
-              </Table.Th>
-            ))}
+            {DAYS_OF_WEEK.map((day, dayIndex) => {
+              const norm = Number(dayNorms?.[dayIndex] ?? DEFAULT_DAY_NORMS[dayIndex]);
+              const headerBg =
+                norm === 0 ? '#fff3bf' : norm === 420 ? '#fff4e6' : undefined;
+
+              return (
+                <Table.Th
+                  key={day.key}
+                  style={{
+                    width: 100,
+                    textAlign: 'center',
+                    backgroundColor: headerBg,
+                  }}
+                >
+                  <Stack gap={4} align="center">
+                    <span>{day.label}</span>
+                    <SegmentedControl
+                      size="xs"
+                      value={String(norm)}
+                      onChange={(val) => onChangeDayNorm && onChangeDayNorm(dayIndex, Number(val))}
+                      color={norm === 0 ? 'yellow' : norm === 420 ? 'orange' : 'blue'}
+                      data={[
+                        { label: '8', value: '480' },
+                        { label: '7', value: '420' },
+                        { label: 'вых', value: '0' },
+                      ]}
+                      styles={{
+                        root: { padding: 2 },
+                        label: { padding: '2px 5px', fontSize: 10, lineHeight: 1.2 },
+                      }}
+                    />
+                  </Stack>
+                </Table.Th>
+              );
+            })}
             <Table.Th style={{ width: 95, textAlign: 'center' }}>обед</Table.Th>
-            <Table.Th style={{ width: 100, textAlign: 'center' }}>Примечание</Table.Th>
-            <Table.Th style={{ width: 85, textAlign: 'center' }}>Отгулы</Table.Th>
+            <Table.Th style={{ width: 110, textAlign: 'center' }}>Отгулы</Table.Th>
             <Table.Th style={{ width: 45, textAlign: 'center' }}></Table.Th>
           </Table.Tr>
         </Table.Thead>
 
         <Table.Tbody>
           {employees.map((emp, index) => {
-            // считаем баланс и изменение отгулов за текущую неделю
-            const baseBalance = Number(emp.timeOffBalance) || 0;
+            const baseBalanceMinutes =
+              (Number(emp.timeOffMinutes) || 0) - (Number(emp.appliedDeltaMinutes) || 0);
             const balanceColor =
-              baseBalance < 0 ? 'red' : baseBalance > 0 ? 'blue' : 'gray';
-            const weeklyDelta = calculateWeeklyDelta(emp.days);
+              baseBalanceMinutes < 0 ? 'red' : baseBalanceMinutes > 0 ? 'blue' : 'gray';
+            const weeklyDelta = calculateWeekDeltaMinutes(emp.days, emp.lunch, dayNorms);
 
             return (
               <Table.Tr key={emp.id}>
@@ -274,6 +304,7 @@ export function ScheduleTable({
                   const isOff = cleanVal === 'вых';
                   const isSick = cleanVal === 'больничный';
                   const isTimeOff = cleanVal === 'отгул';
+                  const dayNorm = Number(dayNorms?.[dayIndex] ?? DEFAULT_DAY_NORMS[dayIndex]);
                   const isActive =
                     activeCell?.empIndex === index && activeCell?.dayIndex === dayIndex;
                   const isPopoverOpen =
@@ -297,9 +328,11 @@ export function ScheduleTable({
                         userSelect: dragFill ? 'none' : undefined,
                         backgroundColor: isInFillRange
                           ? '#d0ebff'
-                          : day.isWeekend
+                          : dayNorm === 0
                             ? '#fffde7'
-                            : undefined,
+                            : dayNorm === 420
+                              ? '#fff9f0'
+                              : undefined,
                         boxShadow: isInFillRange
                           ? 'inset 0 0 0 2px #1971c2'
                           : isActive
@@ -532,32 +565,20 @@ export function ScheduleTable({
                   />
                 </Table.Td>
 
-                <Table.Td p={2}>
-                  <TextInput
-                    size="xs"
-                    variant="unstyled"
-                    placeholder="—"
-                    value={emp.note || ''}
-                    onChange={(e) => handleFieldChange(emp.id, 'note', e.target.value)}
-                    styles={{ input: { textAlign: 'center', fontSize: '11px' } }}
-                  />
-                </Table.Td>
-
                 <Table.Td style={{ textAlign: 'center' }}>
                   <Group gap={4} justify="center" wrap="nowrap">
-                    <Badge color={balanceColor} variant="light" size="sm">
-                      {baseBalance}
+                    <Badge color={balanceColor} variant="light" size="sm" style={{ textTransform: 'none' }}>
+                      {formatMinutesShort(baseBalanceMinutes)}
                     </Badge>
 
-                    {weeklyDelta > 0 && (
-                      <Badge color="teal" variant="filled" size="sm">
-                        +{weeklyDelta}
-                      </Badge>
-                    )}
-
-                    {weeklyDelta < 0 && (
-                      <Badge color="red" variant="filled" size="sm">
-                        {weeklyDelta}
+                    {weeklyDelta !== 0 && (
+                      <Badge
+                        color={weeklyDelta > 0 ? 'teal' : 'red'}
+                        variant="filled"
+                        size="sm"
+                        style={{ textTransform: 'none' }}
+                      >
+                        {formatSignedMinutesShort(weeklyDelta)}
                       </Badge>
                     )}
                   </Group>

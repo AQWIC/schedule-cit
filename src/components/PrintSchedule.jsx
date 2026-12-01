@@ -66,9 +66,7 @@ export function PrintSchedule({ employees, currentMonday, currentSunday, signDat
 
               <td></td>
 
-              <td style={{ textAlign: 'center', fontSize: '9pt' }}>
-                {emp.note || ''}
-              </td>
+              <td></td>
             </tr>
           ))}
         </tbody>
