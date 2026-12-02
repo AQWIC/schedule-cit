@@ -422,14 +422,16 @@ export function ScheduleTable({
                                   Статусы:
                                 </Text>
                                 <Group gap={4} wrap="wrap">
-                                  <Button
-                                    size="compact-xs"
-                                    variant="light"
-                                    color="gray"
-                                    onClick={() => handleApplyPreset(emp.id, day.key, 'Вых')}
-                                  >
-                                    Вых
-                                  </Button>
+                                  {dayNorm === 0 && (
+                                    <Button
+                                      size="compact-xs"
+                                      variant="light"
+                                      color="gray"
+                                      onClick={() => handleApplyPreset(emp.id, day.key, 'Вых')}
+                                    >
+                                      Вых
+                                    </Button>
+                                  )}
                                   <Button
                                     size="compact-xs"
                                     variant="light"

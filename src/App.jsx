@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Container,
   Title,
@@ -38,7 +38,7 @@ import {
   formatWeekKey,
   addWeeks,
 } from './utils/dateUtils';
-import { DEFAULT_DAY_NORMS } from './utils/timeUtils';
+import { DAY_KEYS, DEFAULT_DAY_NORMS } from './utils/timeUtils';
 
 function App() {
   const [currentMonday, setCurrentMonday] = useState(() => getMonday(new Date()));
@@ -56,10 +56,12 @@ function App() {
   const [printModalOpened, { open: openPrintModal, close: closePrintModal }] = useDisclosure(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [signDate, setSignDate] = useState(() => formatDateRu(new Date()));
+  const daySnapshotRef = useRef({});
 
   const fetchSchedule = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    daySnapshotRef.current = {};
     try {
       const data = await api.getSchedule(weekKey);
       setEmployees(Array.isArray(data?.employees) ? data.employees : []);
@@ -88,9 +90,64 @@ function App() {
   const handleTodayWeek = () => setCurrentMonday(getMonday(new Date()));
 
   const handleChangeDayNorm = (dayIndex, nextNorm) => {
+    const prevNorm = Number(dayNorms[dayIndex]);
+    const next = Number(nextNorm);
+    const dayKey = DAY_KEYS[dayIndex];
+
+    if (prevNorm === next || !dayKey) return;
+
     setDayNorms((prev) =>
-      prev.map((norm, idx) => (idx === dayIndex ? Number(nextNorm) : norm))
+      prev.map((norm, idx) => (idx === dayIndex ? next : norm))
     );
+
+    if (prevNorm !== 0 && next === 0) {
+      const snapshot = {};
+      for (const emp of employees) {
+        snapshot[emp.id] = emp.days?.[dayKey] ?? '';
+      }
+      daySnapshotRef.current[dayKey] = snapshot;
+
+      setEmployees((prev) =>
+        prev.map((emp) => ({
+          ...emp,
+          days: {
+            ...emp.days,
+            [dayKey]: 'Вых',
+          },
+        }))
+      );
+    } else if (prevNorm === 0 && next !== 0) {
+      const snapshot = daySnapshotRef.current[dayKey];
+      delete daySnapshotRef.current[dayKey];
+
+      if (snapshot) {
+        setEmployees((prev) =>
+          prev.map((emp) => ({
+            ...emp,
+            days: {
+              ...emp.days,
+              [dayKey]: snapshot[emp.id] !== undefined ? snapshot[emp.id] : '8.00-17.00',
+            },
+          }))
+        );
+      } else {
+        setEmployees((prev) =>
+          prev.map((emp) => {
+            const cur = (emp.days?.[dayKey] || '').trim().toLowerCase();
+            if (!cur || cur === 'вых' || cur === 'выходной') {
+              return {
+                ...emp,
+                days: {
+                  ...emp.days,
+                  [dayKey]: '8.00-17.00',
+                },
+              };
+            }
+            return emp;
+          })
+        );
+      }
+    }
   };
 
   const handleAddEmployee = async (employeeData) => {
@@ -135,6 +192,7 @@ function App() {
     try {
       const result = await api.saveSchedule(weekKey, { employees, dayNorms });
       if (result?.schedule) {
+        daySnapshotRef.current = {};
         setEmployees(result.schedule.employees || []);
         setDayNorms(result.schedule.dayNorms || [...DEFAULT_DAY_NORMS]);
       }
